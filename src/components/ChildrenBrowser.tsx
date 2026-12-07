@@ -66,7 +66,7 @@ export function ChildrenBrowser({ children, viewer }: { children: ChildView[]; v
         <div className="grid">
           {shown.map((child) => (
             <article key={child.slug} className="child-card">
-              <Link href={`/barn/${child.slug}`} className="shot" tabIndex={-1} aria-hidden="true">
+              <Link href={`/barn/${child.slug}/dagbog`} className="shot" tabIndex={-1} aria-hidden="true">
                 <Photo src={child.photo} alt="" />
                 {child.remaining != null && child.remaining > 0 && (
                   <span className="badge">Mangler {kr(child.remaining)}</span>
@@ -74,7 +74,7 @@ export function ChildrenBrowser({ children, viewer }: { children: ChildView[]; v
               </Link>
               <div className="card-body">
                 <h2>
-                  <Link href={`/barn/${child.slug}`} style={{ color: "inherit", textDecoration: "none" }}>
+                  <Link href={`/barn/${child.slug}/dagbog`} style={{ color: "inherit", textDecoration: "none" }}>
                     {child.name}
                   </Link>
                 </h2>
