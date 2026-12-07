@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Outfit } from "next/font/google";
 import { getSessionUser } from "@/lib/auth";
+import { getSite } from "@/lib/catalog";
 import { SiteFooter, SiteHeader } from "@/components/SiteHeader";
 import "./globals.css";
 
@@ -27,12 +28,13 @@ export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
+  const site = await getSite();
   return (
     <html lang="da">
       <body className={`${serif.variable} ${sans.variable}`}>
-        <SiteHeader user={user} />
+        <SiteHeader user={user} site={site} />
         <main>{children}</main>
-        <SiteFooter />
+        <SiteFooter site={site} />
       </body>
     </html>
   );

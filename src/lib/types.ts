@@ -57,9 +57,37 @@ export type Appeal = {
   createdAt: string;
 };
 
+export type Letter = {
+  id: string;
+  childId: string;
+  authorId: string;
+  authorName: string;
+  from: "sponsor" | "family";
+  body: string;
+  images: string[];
+  createdAt: string;
+};
+
 export type StoredChild = Child & {
   sponsors: Sponsor[];
   createId?: string;
+};
+
+export type SiteContent = {
+  kicker: string;
+  title: string;
+  lead: string;
+  statChildren: string;
+  statNeeding: string;
+  statGap: string;
+  sectionTitle: string;
+  sectionIntro: string;
+  heroPhotos: (string | null)[];
+  logo: string | null;
+  footerTitle: string;
+  footerAddress: string;
+  footerEmail: string;
+  footerNote: string;
 };
 
 export type DB = {
@@ -67,7 +95,9 @@ export type DB = {
   sponsorships: Sponsorship[];
   posts: Post[];
   appeals: Appeal[];
+  letters: Letter[];
   children: StoredChild[];
+  site: SiteContent;
 };
 
 export type ChildView = Child & {

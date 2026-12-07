@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { clearSession, getSessionUser, setSession } from "./auth";
+import { userSponsorships } from "./catalog";
 import { readDb, saveUpload, SaveConflictError, updateDb } from "./db";
 import { makeId, makePassword, verifyPassword, hashPassword } from "./password";
-import type { AuthResult, ChildWriteResult, Sponsor, SupportResult, WriteResult } from "./types";
+import type { AuthResult, ChildWriteResult, SiteContent, Sponsor, SupportResult, WriteResult } from "./types";
 
 function emailOf(value: FormDataEntryValue | null) {
   return String(value ?? "").trim().toLowerCase();
@@ -373,6 +374,89 @@ export async function createAppeal(formData: FormData): Promise<WriteResult> {
   return { ok: true, donorCount };
 }
 
+function familyLabel(users: { name: string; role: string; childIds: string[] }[], slug: string, childName: string) {
+  const family = users.find((user) => user.role === "family" && user.childIds.includes(slug));
+  return family?.name ?? `${childName} og familien`;
+}
+
+export async function createLetter(formData: FormData): Promise<WriteResult> {
+  const user = await getSessionUser();
+  const slug = String(formData.get("slug") ?? "");
+  const child = await findChild(slug);
+  if (!child) return { ok: false, error: "Vi kan ikke finde barnet." };
+  if (!user || user.role === "family") {
+    return { ok: false, error: "Barnet og familien svarer ikke selv. Foreningen skriver svaret." };
+  }
+  if (user.role === "donor") {
+    const supports = (await userSponsorships(user.id)).some((item) => item.childId === slug);
+    if (!supports) return { ok: false, error: "Du kan kun skrive til et barn, du støtter." };
+  } else if (user.role !== "association") {
+    return { ok: false, error: "Du kan ikke skrive her." };
+  }
+
+  const body = String(formData.get("body") ?? "").trim();
+  if (body.length > 5000) return { ok: false, error: "Teksten er for lang." };
+  const files = formData.getAll("images").filter((item): item is File => item instanceof File && item.size > 0);
+  if (files.length > 4) return { ok: false, error: "Højst fire billeder." };
+  if (body.length < 2 && files.length === 0) return { ok: false, error: "Skriv en besked eller vælg et billede." };
+  const prepared = prepareImages(files);
+  if (!prepared.ok) return prepared;
+  const images = await writeImages(files, prepared.names);
+
+  const rawId = String(formData.get("createId") ?? "").trim();
+  const id = /^[a-zA-Z0-9-]{8,40}$/.test(rawId) ? rawId : makeId();
+  const fromSponsor = user.role === "donor";
+
+  try {
+    const saved = await updateDb((db) => {
+      if (!Array.isArray(db.letters)) db.letters = [];
+      if (db.letters.some((item) => item.id === id)) return { write: false, result: "ok" as const };
+      const current = db.children.find((item) => item.slug === slug);
+      if (!current) return { write: false, result: "missing" as const };
+      if (fromSponsor && !db.sponsorships.some((item) => item.userId === user.id && item.childId === slug)) {
+        return { write: false, result: "denied" as const };
+      }
+      db.letters.push({
+        id,
+        childId: slug,
+        authorId: user.id,
+        authorName: fromSponsor ? user.name : familyLabel(db.users, slug, current.name),
+        from: fromSponsor ? "sponsor" : "family",
+        body,
+        images,
+        createdAt: new Date().toISOString(),
+      });
+      return { write: true, result: "ok" as const };
+    });
+    if (saved === "missing") return { ok: false, error: "Vi kan ikke finde barnet." };
+    if (saved === "denied") return { ok: false, error: "Du kan kun skrive til et barn, du støtter." };
+  } catch (error) {
+    if (error instanceof SaveConflictError) return { ok: false, error: error.message };
+    throw error;
+  }
+  revalidatePath(`/barn/${slug}/dagbog`);
+  return { ok: true };
+}
+
+export async function deleteLetter(slug: string, id: string): Promise<WriteResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Kun admin kan slette beskeden." };
+  try {
+    const found = await updateDb((db) => {
+      const letters = db.letters ?? [];
+      const exists = letters.some((item) => item.id === id && item.childId === slug);
+      if (!exists) return { write: false, result: false };
+      db.letters = letters.filter((item) => !(item.id === id && item.childId === slug));
+      return { write: true, result: true };
+    });
+    if (!found) return { ok: false, error: "Beskeden findes ikke længere." };
+  } catch (error) {
+    if (error instanceof SaveConflictError) return { ok: false, error: error.message };
+    throw error;
+  }
+  revalidatePath(`/barn/${slug}/dagbog`);
+  return { ok: true };
+}
+
 function refreshChild(slug: string) {
   revalidatePath("/", "layout");
   revalidatePath(`/barn/${slug}`);
@@ -471,6 +555,7 @@ export async function deleteChild(slug: string): Promise<WriteResult> {
       db.children = db.children.filter((child) => child.slug !== slug);
       db.posts = db.posts.filter((post) => post.childId !== slug);
       db.appeals = db.appeals.filter((appeal) => appeal.childId !== slug);
+      db.letters = (db.letters ?? []).filter((letter) => letter.childId !== slug);
       db.sponsorships = db.sponsorships.filter((item) => item.childId !== slug);
       for (const user of db.users) user.childIds = user.childIds.filter((id) => id !== slug);
       return { write: true, result: true };
@@ -569,6 +654,86 @@ export async function updateAppeal(formData: FormData): Promise<WriteResult> {
   }
   revalidatePath(`/barn/${slug}/dagbog`);
   revalidatePath("/min-side");
+  return { ok: true };
+}
+
+function clip(value: FormDataEntryValue | null, max: number) {
+  return String(value ?? "").trim().slice(0, max);
+}
+
+function keptImage(value: FormDataEntryValue | null) {
+  const path = String(value ?? "");
+  if (path === "/logo.png") return path;
+  if (/^\/photos\/[A-Za-z0-9._-]+$/.test(path)) return path;
+  if (/^\/uploads\/[a-z0-9]+\.(jpg|png|webp)$/i.test(path)) return path;
+  return null;
+}
+
+export async function saveSite(formData: FormData): Promise<WriteResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Kun admin kan rette siden." };
+
+  const title = clip(formData.get("title"), 180);
+  const sectionTitle = clip(formData.get("sectionTitle"), 80);
+  const footerEmail = clip(formData.get("footerEmail"), 120);
+  if (title.length < 2) return { ok: false, error: "Skriv en overskrift." };
+  if (sectionTitle.length < 2) return { ok: false, error: "Skriv overskriften over børnene." };
+  if (footerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(footerEmail)) {
+    return { ok: false, error: "E-mailen i sidefoden ser ikke rigtig ud." };
+  }
+
+  const logoFile = formData.get("logo");
+  let logo: string | null | undefined;
+  if (logoFile instanceof File && logoFile.size > 0) {
+    const prepared = prepareImages([logoFile]);
+    if (!prepared.ok) return prepared;
+    const [url] = await writeImages([logoFile], prepared.names);
+    logo = url ?? null;
+  } else if (String(formData.get("removeLogo") ?? "") === "1") {
+    logo = null;
+  }
+
+  const heroPhotos: (string | null)[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const file = formData.get(`photo${index}`);
+    if (file instanceof File && file.size > 0) {
+      const prepared = prepareImages([file]);
+      if (!prepared.ok) return prepared;
+      const [url] = await writeImages([file], prepared.names);
+      heroPhotos.push(url ?? null);
+    } else if (String(formData.get(`remove${index}`) ?? "") === "1") {
+      heroPhotos.push(null);
+    } else {
+      heroPhotos.push(keptImage(formData.get(`current${index}`)));
+    }
+  }
+
+  const next: SiteContent = {
+    kicker: clip(formData.get("kicker"), 90),
+    title,
+    lead: clip(formData.get("lead"), 2500),
+    statChildren: clip(formData.get("statChildren"), 60),
+    statNeeding: clip(formData.get("statNeeding"), 60),
+    statGap: clip(formData.get("statGap"), 60),
+    sectionTitle,
+    sectionIntro: clip(formData.get("sectionIntro"), 2500),
+    heroPhotos,
+    logo: logo === undefined ? (keptImage(formData.get("currentLogo")) ?? "/logo.png") : logo,
+    footerTitle: clip(formData.get("footerTitle"), 80),
+    footerAddress: clip(formData.get("footerAddress"), 200),
+    footerEmail,
+    footerNote: clip(formData.get("footerNote"), 400),
+  };
+
+  try {
+    await updateDb((db) => {
+      db.site = next;
+      return { write: true, result: true };
+    });
+  } catch (error) {
+    if (error instanceof SaveConflictError) return { ok: false, error: error.message };
+    throw error;
+  }
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

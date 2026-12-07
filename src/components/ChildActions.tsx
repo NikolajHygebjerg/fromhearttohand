@@ -5,12 +5,14 @@ export function ChildActions({
   viewer,
   slug,
   place,
+  childName,
 }: {
   viewer: Viewer | null;
   slug: string;
   place: "card" | "story";
+  childName?: string;
 }) {
-  const { links, relation, hint } = linksForChild(viewer, slug, place);
+  const { links, relation, hint } = linksForChild(viewer, slug, place, childName);
   if (links.length === 0 && !hint) return null;
 
   return (
@@ -19,7 +21,7 @@ export function ChildActions({
       {links.length > 0 && (
         <div className={`card-actions${links.length === 1 ? " single" : ""}`}>
           {links.map((link) => (
-            <Link key={`${link.label}-${link.href}`} className={`btn btn-${link.tone}`} href={link.href}>
+            <Link key={`${link.label}-${link.href}`} className={`btn btn-${link.tone}${link.wide ? " wide" : ""}`} href={link.href}>
               {link.label}
             </Link>
           ))}

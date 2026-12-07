@@ -51,7 +51,7 @@ export default async function StoryPage({ params }: { params: Promise<{ slug: st
           </div>
           <div className="story-box">
             <Facts child={child} />
-            <ChildActions viewer={viewer} slug={child.slug} place="story" />
+            <ChildActions viewer={viewer} slug={child.slug} place="story" childName={child.name} />
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@ import path from "path";
 import { neon } from "@neondatabase/serverless";
 import { children as sourceChildren } from "./children";
 import { publishedSponsors } from "./sponsors";
+import { defaultSite } from "./site";
 import type { DB, StoredChild } from "./types";
 import { hashPassword } from "./password";
 
@@ -110,7 +111,9 @@ function seed(): DB {
         createdAt: "2026-11-20T12:00:00.000Z",
       },
     ],
+    letters: [],
     children: seedChildren(),
+    site: defaultSite(),
   };
 }
 
@@ -154,10 +157,20 @@ async function ensureTables() {
 const adminEmail = "contact@fromhearttohand.dk";
 
 function migrateDb(db: DB) {
-  const emailChanged = useAdminEmail(db);
-  if (Array.isArray(db.children)) return emailChanged;
-  db.children = seedChildren();
-  return true;
+  let changed = useAdminEmail(db);
+  if (!Array.isArray(db.children)) {
+    db.children = seedChildren();
+    changed = true;
+  }
+  if (!db.site || typeof db.site !== "object" || Array.isArray(db.site)) {
+    db.site = defaultSite();
+    changed = true;
+  }
+  if (!Array.isArray(db.letters)) {
+    db.letters = [];
+    changed = true;
+  }
+  return changed;
 }
 
 function useAdminEmail(db: DB) {

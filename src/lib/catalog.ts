@@ -1,5 +1,6 @@
 import { readDb } from "./db";
-import type { Appeal, ChildView, DB, Post, PublicUser, Sponsor, Sponsorship, StoredChild } from "./types";
+import { normalizeSite } from "./site";
+import type { Appeal, ChildView, DB, Letter, Post, PublicUser, Sponsor, Sponsorship, StoredChild } from "./types";
 
 export function supportFor(childId: string, sponsorships: Sponsorship[]) {
   return sponsorships
@@ -29,6 +30,11 @@ export function toView(child: StoredChild, db: DB): ChildView {
   return { ...child, sponsors, publishedSponsors, inAppSponsors: inApp, inAppSupport, remaining, coveredPct };
 }
 
+export async function getSite() {
+  const db = await readDb();
+  return normalizeSite(db.site);
+}
+
 export async function getChildViews() {
   const db = await readDb();
   return db.children.map((child) => toView(child, db));
@@ -50,6 +56,12 @@ export async function postsFor(childId: string): Promise<Post[]> {
 export async function appealsFor(childId: string): Promise<Appeal[]> {
   return (await readDb())
     .appeals.filter((appeal) => appeal.childId === childId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function lettersFor(childId: string): Promise<Letter[]> {
+  return (await readDb())
+    .letters.filter((letter) => letter.childId === childId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
