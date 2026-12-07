@@ -24,6 +24,11 @@ export function emailParts(text: string) {
   return parts;
 }
 
+export function firstName(name: string) {
+  const part = name.trim().split(/\s+/)[0];
+  return part || name;
+}
+
 export function roleLabel(role: "donor" | "family" | "association") {
   if (role === "association") return "Foreningen";
   if (role === "family") return "Familien";

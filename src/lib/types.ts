@@ -62,6 +62,8 @@ export type Letter = {
   childId: string;
   authorId: string;
   authorName: string;
+  fromName?: string;
+  toName?: string;
   from: "sponsor" | "family";
   body: string;
   images: string[];

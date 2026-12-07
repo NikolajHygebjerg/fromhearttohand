@@ -85,6 +85,7 @@ export function PostEditor({
       <label className="field">
         <span>Tilføj billeder</span>
         <input name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple />
+        <small className="field-hint">Forslag: 1600 × 1200 px.</small>
       </label>
       {error && <p className="error">{error}</p>}
       <div className="editor-actions">

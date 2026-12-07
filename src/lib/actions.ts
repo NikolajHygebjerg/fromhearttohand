@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { clearSession, getSessionUser, setSession } from "./auth";
 import { userSponsorships } from "./catalog";
 import { readDb, saveUpload, SaveConflictError, updateDb } from "./db";
+import { firstName } from "./format";
+import { fitWebImage, ImageFitError } from "./images";
 import { makeId, makePassword, verifyPassword, hashPassword } from "./password";
 import type { AuthResult, ChildWriteResult, SiteContent, Sponsor, SupportResult, WriteResult } from "./types";
 
@@ -251,31 +253,90 @@ export async function createSupport(input: {
   };
 }
 
-function prepareImages(files: File[]): { ok: true; names: string[] } | { ok: false; error: string } {
-  const names: string[] = [];
-  for (const file of files) {
-    if (file.size > 4 * 1024 * 1024) {
-      return { ok: false, error: "Hvert billede må højst fylde 4 MB." };
-    }
-    const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
-    const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : type === "image/jpeg" ? "jpg" : "";
-    if (!ext) return { ok: false, error: "Brug billeder i jpg, png eller webp." };
-    names.push(`${makeId()}.${ext}`);
+function monthlyAmount(value: number) {
+  const amount = Math.round(Number(value));
+  if (!Number.isFinite(amount) || amount < 50 || amount > 10000) {
+    return { ok: false as const, error: "Beløbet skal være mellem 50 og 10.000 kr. om måneden." };
   }
-  return { ok: true, names };
+  return { ok: true as const, amount };
 }
 
-async function writeImages(files: File[], names: string[]) {
-  const urls: string[] = [];
-  for (let index = 0; index < files.length; index += 1) {
-    const file = files[index];
-    const name = names[index];
-    if (!file || !name) continue;
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
-    urls.push(await saveUpload(name, type, bytes));
+export async function updateSponsorship(slug: string, amountInput: number): Promise<WriteResult> {
+  const user = await getSessionUser();
+  if (!user || user.role !== "donor") return { ok: false, error: "Du skal være logget ind som fadder." };
+  if (!(await findChild(slug))) return { ok: false, error: "Vi kan ikke finde barnet." };
+  const parsed = monthlyAmount(amountInput);
+  if (!parsed.ok) return parsed;
+
+  try {
+    const result = await updateDb((db) => {
+      const mine = db.sponsorships.filter((item) => item.userId === user.id && item.childId === slug);
+      if (mine.length === 0) return { write: false, result: "missing" as const };
+      if (mine.length === 1 && mine[0].amount === parsed.amount) return { write: false, result: "same" as const };
+      let placed = false;
+      db.sponsorships = db.sponsorships.flatMap((item) => {
+        if (item.userId !== user.id || item.childId !== slug) return [item];
+        if (placed) return [];
+        placed = true;
+        return [{ ...item, amount: parsed.amount }];
+      });
+      return { write: true, result: "ok" as const };
+    });
+    if (result === "missing") return { ok: false, error: "Du støtter ikke dette barn." };
+  } catch (error) {
+    if (error instanceof SaveConflictError) return { ok: false, error: error.message };
+    throw error;
   }
-  return urls;
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function cancelSponsorship(slug: string): Promise<WriteResult> {
+  const user = await getSessionUser();
+  if (!user || user.role !== "donor") return { ok: false, error: "Du skal være logget ind som fadder." };
+
+  try {
+    await updateDb((db) => {
+      const mine = db.sponsorships.some((item) => item.userId === user.id && item.childId === slug);
+      if (!mine) return { write: false, result: undefined };
+      db.sponsorships = db.sponsorships.filter((item) => item.userId !== user.id || item.childId !== slug);
+      return { write: true, result: undefined };
+    });
+  } catch (error) {
+    if (error instanceof SaveConflictError) return { ok: false, error: error.message };
+    throw error;
+  }
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+function checkImages(files: File[]) {
+  for (const file of files) {
+    if (file.size > 12 * 1024 * 1024) {
+      return { ok: false as const, error: "Hvert billede må højst fylde 12 MB. Det bliver gjort mindre, når det er lagt op." };
+    }
+    const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
+    if (type !== "image/jpeg" && type !== "image/png" && type !== "image/webp") {
+      return { ok: false as const, error: "Brug billeder i jpg, png eller webp." };
+    }
+  }
+  return { ok: true as const };
+}
+
+async function storeImages(files: File[], kind: "photo" | "logo" = "photo") {
+  const checked = checkImages(files);
+  if (!checked.ok) return checked;
+  const urls: string[] = [];
+  try {
+    for (const file of files) {
+      const fitted = await fitWebImage(Buffer.from(await file.arrayBuffer()), kind);
+      urls.push(await saveUpload(`${makeId()}.webp`, fitted.mime, fitted.bytes));
+    }
+  } catch (error) {
+    if (error instanceof ImageFitError) return { ok: false as const, error: error.message };
+    throw error;
+  }
+  return { ok: true as const, urls };
 }
 
 export async function createPost(formData: FormData): Promise<WriteResult> {
@@ -297,9 +358,9 @@ export async function createPost(formData: FormData): Promise<WriteResult> {
     .getAll("images")
     .filter((item): item is File => item instanceof File && item.size > 0);
   if (files.length > 4) return { ok: false, error: "Højst fire billeder ad gangen." };
-  const prepared = prepareImages(files);
-  if (!prepared.ok) return { ok: false, error: prepared.error };
-  const images = await writeImages(files, prepared.names);
+  const stored = await storeImages(files);
+  if (!stored.ok) return stored;
+  const images = stored.urls;
 
   const post = {
     id: makeId(),
@@ -374,9 +435,11 @@ export async function createAppeal(formData: FormData): Promise<WriteResult> {
   return { ok: true, donorCount };
 }
 
-function familyLabel(users: { name: string; role: string; childIds: string[] }[], slug: string, childName: string) {
-  const family = users.find((user) => user.role === "family" && user.childIds.includes(slug));
-  return family?.name ?? `${childName} og familien`;
+function personName(value: FormDataEntryValue | null, empty: string) {
+  const name = String(value ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2) return { ok: false as const, error: empty };
+  if (name.length > 40) return { ok: false as const, error: "Navnet er for langt." };
+  return { ok: true as const, name };
 }
 
 export async function createLetter(formData: FormData): Promise<WriteResult> {
@@ -394,14 +457,23 @@ export async function createLetter(formData: FormData): Promise<WriteResult> {
     return { ok: false, error: "Du kan ikke skrive her." };
   }
 
+  const given = firstName(child.name);
+  const named = personName(
+    formData.get(user.role === "donor" ? "fromName" : "toName"),
+    user.role === "donor" ? "Skriv dit navn, så beskeden kan stå fra dig." : "Skriv, hvem svaret er til.",
+  );
+  if (!named.ok) return named;
+  const fromName = user.role === "donor" ? named.name : given;
+  const toName = user.role === "donor" ? given : named.name;
+
   const body = String(formData.get("body") ?? "").trim();
   if (body.length > 5000) return { ok: false, error: "Teksten er for lang." };
   const files = formData.getAll("images").filter((item): item is File => item instanceof File && item.size > 0);
   if (files.length > 4) return { ok: false, error: "Højst fire billeder." };
   if (body.length < 2 && files.length === 0) return { ok: false, error: "Skriv en besked eller vælg et billede." };
-  const prepared = prepareImages(files);
-  if (!prepared.ok) return prepared;
-  const images = await writeImages(files, prepared.names);
+  const stored = await storeImages(files);
+  if (!stored.ok) return stored;
+  const images = stored.urls;
 
   const rawId = String(formData.get("createId") ?? "").trim();
   const id = /^[a-zA-Z0-9-]{8,40}$/.test(rawId) ? rawId : makeId();
@@ -420,7 +492,9 @@ export async function createLetter(formData: FormData): Promise<WriteResult> {
         id,
         childId: slug,
         authorId: user.id,
-        authorName: fromSponsor ? user.name : familyLabel(db.users, slug, current.name),
+        authorName: user.name,
+        fromName,
+        toName,
         from: fromSponsor ? "sponsor" : "family",
         body,
         images,
@@ -497,10 +571,9 @@ export async function saveChild(formData: FormData): Promise<ChildWriteResult> {
   const file = formData.get("photo");
   let photo: string | null | undefined;
   if (file instanceof File && file.size > 0) {
-    const prepared = prepareImages([file]);
-    if (!prepared.ok) return prepared;
-    const [url] = await writeImages([file], prepared.names);
-    photo = url ?? null;
+    const stored = await storeImages([file]);
+    if (!stored.ok) return stored;
+    photo = stored.urls[0] ?? null;
   } else if (String(formData.get("removePhoto") ?? "") === "1") {
     photo = null;
   }
@@ -583,9 +656,9 @@ export async function updatePost(formData: FormData): Promise<WriteResult> {
   const keep = formData.getAll("keepImage").map(String);
   const files = formData.getAll("images").filter((item): item is File => item instanceof File && item.size > 0);
   if (keep.length + files.length > 4) return { ok: false, error: "Højst fire billeder." };
-  const prepared = prepareImages(files);
-  if (!prepared.ok) return prepared;
-  const added = await writeImages(files, prepared.names);
+  const stored = await storeImages(files);
+  if (!stored.ok) return stored;
+  const added = stored.urls;
 
   try {
     const found = await updateDb((db) => {
@@ -684,10 +757,9 @@ export async function saveSite(formData: FormData): Promise<WriteResult> {
   const logoFile = formData.get("logo");
   let logo: string | null | undefined;
   if (logoFile instanceof File && logoFile.size > 0) {
-    const prepared = prepareImages([logoFile]);
-    if (!prepared.ok) return prepared;
-    const [url] = await writeImages([logoFile], prepared.names);
-    logo = url ?? null;
+    const stored = await storeImages([logoFile], "logo");
+    if (!stored.ok) return stored;
+    logo = stored.urls[0] ?? null;
   } else if (String(formData.get("removeLogo") ?? "") === "1") {
     logo = null;
   }
@@ -696,10 +768,9 @@ export async function saveSite(formData: FormData): Promise<WriteResult> {
   for (let index = 0; index < 4; index += 1) {
     const file = formData.get(`photo${index}`);
     if (file instanceof File && file.size > 0) {
-      const prepared = prepareImages([file]);
-      if (!prepared.ok) return prepared;
-      const [url] = await writeImages([file], prepared.names);
-      heroPhotos.push(url ?? null);
+      const stored = await storeImages([file]);
+      if (!stored.ok) return stored;
+      heroPhotos.push(stored.urls[0] ?? null);
     } else if (String(formData.get(`remove${index}`) ?? "") === "1") {
       heroPhotos.push(null);
     } else {

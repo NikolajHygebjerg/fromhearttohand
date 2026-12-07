@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AssociationList } from "@/components/AssociationList";
 import { Photo } from "@/components/Portrait";
+import { SponsorCard } from "@/components/SponsorCard";
 import { getSessionUser } from "@/lib/auth";
 import { getChildViews, userSponsorships } from "@/lib/catalog";
 import { readDb } from "@/lib/db";
@@ -91,37 +92,14 @@ export default async function AccountPage() {
     child: views.find((item) => item.slug === slug),
     amount,
   }));
-  const messages = db.appeals
-    .filter((appeal) => byChild.has(appeal.childId))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return (
     <article className="wrap page">
       <div className="account-intro">
         <p className="kicker">Fadder</p>
         <h1>Hej {user.name}</h1>
-        <p>Her samler vi de børn, du støtter, og de beskeder foreningen har skrevet direkte til dig.</p>
+        <p>Her samler vi de børn, du støtter. Beskederne ligger under det enkelte barn.</p>
       </div>
-
-      <section className="section" style={{ paddingTop: 8 }}>
-        <h2>Beskeder til dig</h2>
-        {messages.length === 0 ? (
-          <p className="empty">Ingen direkte beskeder lige nu.</p>
-        ) : (
-          <div className="appeal-list">
-            {messages.map((appeal) => (
-              <Link key={appeal.id} href={`/barn/${appeal.childId}/dagbog`} className="appeal" style={{ color: "inherit", textDecoration: "none" }}>
-                <div className="entry-meta">
-                  {formatWhen(appeal.createdAt)} · {db.children.find((child) => child.slug === appeal.childId)?.name ?? "Et barn"}
-                </div>
-                <h2>{appeal.title}</h2>
-                <p>{appeal.body}</p>
-                {appeal.extraAmount ? <p><strong>Der er brug for {kr(appeal.extraAmount)} ekstra.</strong></p> : null}
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section>
         <h2>Børn du støtter</h2>
@@ -133,13 +111,7 @@ export default async function AccountPage() {
           <div className="person-grid">
             {supported.map(({ child, amount }) =>
               child ? (
-                <Link key={child.slug} href={`/barn/${child.slug}/dagbog`} className="person-card">
-                  <Photo src={child.photo} alt="" />
-                  <div>
-                    <h3>{child.name}</h3>
-                    <p>{kr(amount)} om måneden</p>
-                  </div>
-                </Link>
+                <SponsorCard key={child.slug} slug={child.slug} name={child.name} photo={child.photo} amount={amount} />
               ) : null,
             )}
           </div>

@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppealEditor, PostEditor } from "@/components/AdminEditors";
+import { MailImages } from "@/components/MailImages";
 import { JournalTools } from "@/components/JournalTools";
 import { DeleteLetter, LetterForm } from "@/components/LetterForm";
 import { getSessionUser } from "@/lib/auth";
 import { appealsFor, canSeeJournal, canWriteJournal, getChildView, lettersFor, postsFor, userSponsorships } from "@/lib/catalog";
-import { formatWhen, kr, roleLabel } from "@/lib/format";
+import { firstName, formatWhen, kr, roleLabel } from "@/lib/format";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -65,7 +66,7 @@ export default async function JournalPage({ params }: { params: Promise<{ slug: 
       : 0;
   const line =
     user?.role === "donor"
-      ? `Du støtter med ${kr(mine)} om måneden. Her kan du skrive til ${child.name}.`
+      ? `Du støtter med ${kr(mine)} om måneden.`
       : user?.role === "family"
         ? "Du kan lægge historier og billeder op, som fadderne kan læse."
         : "Du kan skrive opslag og sende en direkte besked til barnets faddere.";
@@ -85,81 +86,9 @@ export default async function JournalPage({ params }: { params: Promise<{ slug: 
       </div>
 
       <div className="sheet wide">
-        <section>
-          <h2>Beskeder til faddere</h2>
-          {appeals.length === 0 ? (
-            <p className="empty">Ingen direkte beskeder.</p>
-          ) : (
-            <div className="appeal-list">
-              {appeals.map((appeal) => (
-                <article key={appeal.id} className="appeal">
-                  <div className="entry-meta">
-                    {formatWhen(appeal.createdAt)} · {appeal.authorName}
-                  </div>
-                  <h2>{appeal.title}</h2>
-                  <p>{appeal.body}</p>
-                  {appeal.extraAmount != null && appeal.extraAmount > 0 && (
-                    <p>
-                      <strong>Der er brug for {kr(appeal.extraAmount)} ekstra.</strong>
-                    </p>
-                  )}
-                  {user?.role === "association" && (
-                    <AppealEditor
-                      slug={child.slug}
-                      id={appeal.id}
-                      title={appeal.title}
-                      body={appeal.body}
-                      extraAmount={appeal.extraAmount}
-                    />
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {canWriteJournal(user, child.slug) && (
-          <JournalTools slug={child.slug} canAppeal={user?.role === "association"} />
-        )}
-
         <div className="journal-columns">
           <section className="journal-column">
-            <h2>Til {child.name}</h2>
-            {user?.role === "donor" && <LetterForm slug={child.slug} childName={child.name} mode="sponsor" />}
-            {user?.role === "association" && <LetterForm slug={child.slug} childName={child.name} mode="family" />}
-            {user?.role === "family" && (
-              <p className="quiet">I kan læse beskederne fra fadderne. Svar skrives af foreningen sammen med jer.</p>
-            )}
-            {letters.length === 0 ? (
-              <p className="empty">Der er ingen beskeder endnu.</p>
-            ) : (
-              <ol className="timeline">
-                {letters.map((letter) => (
-                  <li key={letter.id} className={`entry${letter.from === "family" ? " letter-reply" : ""}`}>
-                    <div className="entry-meta">
-                      <span className="role-pill">{letter.from === "family" ? "Familien" : roleLabel("donor")}</span>{" "}
-                      {formatWhen(letter.createdAt)} · {letter.authorName}
-                    </div>
-                    {letter.from === "family" && <p className="quiet">Skrevet af foreningen sammen med familien.</p>}
-                    {letter.body && <p className="letter-body">{letter.body}</p>}
-                    {letter.images.length > 0 && (
-                      <div className={`post-images ${letter.images.length > 1 ? "many" : ""}`}>
-                        {letter.images.map((src) => (
-                          <a key={src} href={src} target="_blank" rel="noreferrer">
-                            <img src={src} alt="" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                    {user?.role === "association" && <DeleteLetter slug={child.slug} id={letter.id} />}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          <section className="journal-column">
-            <h2>Historik</h2>
+            <h2>Om {firstName(child.name)}</h2>
             {posts.length === 0 ? (
               <p className="empty">Der er endnu ingen opslag. Det nyeste vil ligge øverst.</p>
             ) : (
@@ -189,6 +118,82 @@ export default async function JournalPage({ params }: { params: Promise<{ slug: 
                   </li>
                 ))}
               </ol>
+            )}
+            {canWriteJournal(user, child.slug) && <JournalTools slug={child.slug} canAppeal={false} part="post" />}
+          </section>
+
+          <section className="journal-column">
+            <h2>Beskeder</h2>
+            {user?.role === "family" && (
+              <p className="quiet">I kan læse beskederne. Svar fra barnet skrives af foreningen.</p>
+            )}
+            {letters.length === 0 && appeals.length === 0 ? (
+              <p className="empty">Der er ingen beskeder endnu.</p>
+            ) : (
+              <ol className="timeline">
+                {[
+                  ...letters.map((letter) => ({
+                    id: letter.id,
+                    createdAt: letter.createdAt,
+                    fromName: letter.fromName || (letter.from === "family" ? firstName(child.name) : letter.authorName),
+                    toName: letter.toName || (letter.from === "family" ? "Fadder" : firstName(child.name)),
+                    title: "",
+                    body: letter.body,
+                    images: letter.images,
+                    extraAmount: null as number | null,
+                    letterId: letter.id,
+                    appeal: null,
+                  })),
+                  ...appeals.map((appeal) => ({
+                    id: appeal.id,
+                    createdAt: appeal.createdAt,
+                    fromName: "Foreningen",
+                    toName: "Faddere",
+                    title: appeal.title,
+                    body: appeal.body,
+                    images: [] as string[],
+                    extraAmount: appeal.extraAmount,
+                    letterId: "",
+                    appeal,
+                  })),
+                ]
+                  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                  .map((item) => (
+                    <li key={item.id} className="mail">
+                      <p className="mail-line">
+                        <span>Fra</span> {item.fromName}
+                      </p>
+                      <p className="mail-line">
+                        <span>Til</span> {item.toName}
+                      </p>
+                      {item.title && <h3>{item.title}</h3>}
+                      {item.body && <p className="letter-body">{item.body}</p>}
+                      {item.extraAmount != null && item.extraAmount > 0 && (
+                        <p>
+                          <strong>Der er brug for {kr(item.extraAmount)} ekstra.</strong>
+                        </p>
+                      )}
+                      {item.images.length > 0 && <MailImages images={item.images} />}
+                      {item.letterId && user?.role === "association" && <DeleteLetter slug={child.slug} id={item.letterId} />}
+                      {item.appeal && user?.role === "association" && (
+                        <AppealEditor
+                          slug={child.slug}
+                          id={item.appeal.id}
+                          title={item.appeal.title}
+                          body={item.appeal.body}
+                          extraAmount={item.appeal.extraAmount}
+                        />
+                      )}
+                    </li>
+                  ))}
+              </ol>
+            )}
+            {user?.role === "donor" && <LetterForm slug={child.slug} childName={child.name} mode="sponsor" />}
+            {user?.role === "association" && (
+              <>
+                <LetterForm slug={child.slug} childName={child.name} mode="family" />
+                <JournalTools slug={child.slug} canAppeal part="appeal" />
+              </>
             )}
           </section>
         </div>

@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createLetter, deleteLetter } from "@/lib/actions";
+import { firstName } from "@/lib/format";
 
 export function LetterForm({
   slug,
@@ -52,18 +53,30 @@ export function LetterForm({
   }
 
   const reply = mode === "family";
+  const given = firstName(childName);
 
   return (
-    <form id="til-barnet" className={`composer${reply ? " letter-reply" : ""}`} onSubmit={onSubmit}>
-      <p className="kicker">{reply ? "Svar" : "Til barnet og familien"}</p>
-      <h2>{reply ? `Svar sammen med ${childName}` : `Skriv til ${childName}`}</h2>
+    <form id="til-barnet" className="composer mail-form" onSubmit={onSubmit}>
+      <p className="kicker">{reply ? "Svar fra barnet" : "Ny besked"}</p>
+      <h2>{reply ? `Svar som ${given}` : `Skriv til ${given}`}</h2>
       <p className="quiet">
         {reply
-          ? "Beskeden vises som et svar fra barnet og familien. De kan ikke selv skrive."
-          : "Beskeden og billederne går til barnet og familien. De ligger for sig selv, ved siden af historikken."}
+          ? `Beskeden står som fra ${given}. Skriv navnet på den, svaret er til.`
+          : "Skriv dit navn. Beskeden står som en mail med fra og til."}
       </p>
       <div className="form-stack">
         <input type="hidden" name="slug" value={slug} />
+        {reply ? (
+          <label className="field">
+            <span>Til</span>
+            <input name="toName" required placeholder="Fx Sofus" />
+          </label>
+        ) : (
+          <label className="field">
+            <span>Dit navn</span>
+            <input name="fromName" required placeholder="Fx Sofus" />
+          </label>
+        )}
         <label className="field">
           <span>Besked</span>
           <textarea name="body" />
@@ -82,7 +95,7 @@ export function LetterForm({
         {error && <p className="error">{error}</p>}
         {note && <p className="success">{note}</p>}
         <button className={`btn ${reply ? "btn-primary" : "btn-gold"}`} type="submit" disabled={pending}>
-          {pending ? "Sender…" : reply ? "Send svar" : `Send til ${childName}`}
+          {pending ? "Sender…" : reply ? "Send svar" : `Send til ${given}`}
         </button>
       </div>
     </form>
