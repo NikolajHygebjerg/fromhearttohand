@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ChildrenBrowser } from "@/components/ChildrenBrowser";
 import { getSessionUser } from "@/lib/auth";
 import { getChildViews, userSponsorships } from "@/lib/catalog";
@@ -16,7 +17,7 @@ export default async function HomePage() {
     : null;
   const intro =
     viewer?.role === "association"
-      ? "Du er logget ind som foreningen. Under hvert barn kan du skrive et opslag eller sende en besked til det barns faddere."
+      ? "Du er logget ind som admin. Du kan rette tekst og billede, tilføje et barn eller fjerne det fra listen."
       : viewer?.role === "family"
         ? "Du er logget ind som familie. Under jeres børn kan I skrive historier og billeder. De andre børns historier kan I læse."
         : viewer?.role === "donor"
@@ -64,8 +65,15 @@ export default async function HomePage() {
 
       <section className="section" id="born">
         <div className="section-head">
-          <h2>Børnene</h2>
-          <p>{intro}</p>
+          <div>
+            <h2>Børnene</h2>
+            <p>{intro}</p>
+          </div>
+          {viewer?.role === "association" && (
+            <Link className="btn btn-primary" href="/admin/barn">
+              Tilføj barn
+            </Link>
+          )}
         </div>
         <ChildrenBrowser children={views} viewer={viewer} />
       </section>

@@ -25,6 +25,11 @@ export function ChildActions({
           ))}
         </div>
       )}
+      {viewer?.role === "association" && (
+        <Link className="admin-link" href={`/barn/${slug}/ret`}>
+          Ret tekst og billede
+        </Link>
+      )}
       {place === "story" && hint && <p className="quiet">{hint}</p>}
     </>
   );

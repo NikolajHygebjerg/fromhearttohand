@@ -43,9 +43,11 @@ export default async function StoryPage({ params }: { params: Promise<{ slug: st
           <p className="kicker">Historien</p>
           <h1>{child.name}</h1>
           <div className="prose">
-            {paragraphs.map((paragraph, index) => (
-              <p key={index}>{paragraph}</p>
-            ))}
+            {child.story.trim() ? (
+              paragraphs.filter((paragraph) => paragraph.trim()).map((paragraph, index) => <p key={index}>{paragraph}</p>)
+            ) : (
+              <p className="quiet">Historien er ikke skrevet endnu.</p>
+            )}
           </div>
           <div className="story-box">
             <Facts child={child} />

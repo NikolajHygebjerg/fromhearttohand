@@ -1,7 +1,5 @@
-import { children, getChild } from "./children";
 import { readDb } from "./db";
-import { publishedSponsors } from "./sponsors";
-import type { Appeal, ChildView, DB, Post, PublicUser, Sponsor, Sponsorship } from "./types";
+import type { Appeal, ChildView, DB, Post, PublicUser, Sponsor, Sponsorship, StoredChild } from "./types";
 
 export function supportFor(childId: string, sponsorships: Sponsorship[]) {
   return sponsorships
@@ -9,36 +7,38 @@ export function supportFor(childId: string, sponsorships: Sponsorship[]) {
     .reduce((sum, item) => sum + item.amount, 0);
 }
 
-function sponsorsFor(slug: string, db: DB): Sponsor[] {
-  const fromApp = db.sponsorships
+function inAppSponsors(slug: string, db: DB): Sponsor[] {
+  return db.sponsorships
     .filter((item) => item.childId === slug)
     .map((item) => ({
       name: db.users.find((user) => user.id === item.userId)?.name ?? "Fadder",
       amount: item.amount,
     }));
-  return [...(publishedSponsors[slug] ?? []), ...fromApp];
 }
 
-export function toView(child: (typeof children)[number], db: DB): ChildView {
+export function toView(child: StoredChild, db: DB): ChildView {
+  const publishedSponsors = child.sponsors ?? [];
+  const inApp = inAppSponsors(child.slug, db);
+  const sponsors = [...publishedSponsors, ...inApp];
   const inAppSupport = supportFor(child.slug, db.sponsorships);
-  const sponsors = sponsorsFor(child.slug, db);
-  if (child.monthly == null || child.missing == null) {
-    return { ...child, sponsors, inAppSupport, remaining: null, coveredPct: null };
+  if (child.monthly == null || child.missing == null || child.monthly <= 0) {
+    return { ...child, sponsors, publishedSponsors, inAppSponsors: inApp, inAppSupport, remaining: null, coveredPct: null };
   }
   const remaining = Math.max(0, child.missing - inAppSupport);
-  const coveredPct = Math.round(((child.monthly - remaining) / child.monthly) * 100);
-  return { ...child, sponsors, inAppSupport, remaining, coveredPct };
+  const coveredPct = Math.min(100, Math.max(0, Math.round(((child.monthly - remaining) / child.monthly) * 100)));
+  return { ...child, sponsors, publishedSponsors, inAppSponsors: inApp, inAppSupport, remaining, coveredPct };
 }
 
 export async function getChildViews() {
   const db = await readDb();
-  return children.map((child) => toView(child, db));
+  return db.children.map((child) => toView(child, db));
 }
 
 export async function getChildView(slug: string) {
-  const child = getChild(slug);
+  const db = await readDb();
+  const child = db.children.find((item) => item.slug === slug);
   if (!child) return null;
-  return toView(child, await readDb());
+  return toView(child, db);
 }
 
 export async function postsFor(childId: string): Promise<Post[]> {

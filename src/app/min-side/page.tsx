@@ -7,7 +7,6 @@ import { getSessionUser } from "@/lib/auth";
 import { getChildViews, userSponsorships } from "@/lib/catalog";
 import { readDb } from "@/lib/db";
 import { formatWhen, kr } from "@/lib/format";
-import { getChild } from "@/lib/children";
 
 export const metadata: Metadata = { title: "Min side" };
 
@@ -36,7 +35,7 @@ export default async function AccountPage() {
               {recent.map((appeal) => (
                 <Link key={appeal.id} href={`/barn/${appeal.childId}/dagbog`} className="appeal" style={{ color: "inherit", textDecoration: "none" }}>
                   <div className="entry-meta">
-                    {formatWhen(appeal.createdAt)} · {getChild(appeal.childId)?.name}
+                    {formatWhen(appeal.createdAt)} · {db.children.find((child) => child.slug === appeal.childId)?.name ?? "Et barn"}
                   </div>
                   <h2>{appeal.title}</h2>
                 </Link>
@@ -113,7 +112,7 @@ export default async function AccountPage() {
             {messages.map((appeal) => (
               <Link key={appeal.id} href={`/barn/${appeal.childId}/dagbog`} className="appeal" style={{ color: "inherit", textDecoration: "none" }}>
                 <div className="entry-meta">
-                  {formatWhen(appeal.createdAt)} · {getChild(appeal.childId)?.name}
+                  {formatWhen(appeal.createdAt)} · {db.children.find((child) => child.slug === appeal.childId)?.name ?? "Et barn"}
                 </div>
                 <h2>{appeal.title}</h2>
                 <p>{appeal.body}</p>

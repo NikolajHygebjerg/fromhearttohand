@@ -57,15 +57,23 @@ export type Appeal = {
   createdAt: string;
 };
 
+export type StoredChild = Child & {
+  sponsors: Sponsor[];
+  createId?: string;
+};
+
 export type DB = {
   users: User[];
   sponsorships: Sponsorship[];
   posts: Post[];
   appeals: Appeal[];
+  children: StoredChild[];
 };
 
 export type ChildView = Child & {
   sponsors: Sponsor[];
+  publishedSponsors: Sponsor[];
+  inAppSponsors: Sponsor[];
   inAppSupport: number;
   remaining: number | null;
   coveredPct: number | null;
@@ -93,3 +101,5 @@ export type SupportResult =
   | { ok: false; error: string };
 
 export type WriteResult = { ok: true; donorCount?: number } | { ok: false; error: string };
+
+export type ChildWriteResult = { ok: true; slug: string } | { ok: false; error: string };

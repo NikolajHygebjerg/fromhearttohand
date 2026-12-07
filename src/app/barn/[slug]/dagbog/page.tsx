@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AppealEditor, PostEditor } from "@/components/AdminEditors";
 import { JournalTools } from "@/components/JournalTools";
 import { getSessionUser } from "@/lib/auth";
 import { appealsFor, canSeeJournal, canWriteJournal, getChildView, postsFor, userSponsorships } from "@/lib/catalog";
@@ -100,6 +101,15 @@ export default async function JournalPage({ params }: { params: Promise<{ slug: 
                       <strong>Der er brug for {kr(appeal.extraAmount)} ekstra.</strong>
                     </p>
                   )}
+                  {user?.role === "association" && (
+                    <AppealEditor
+                      slug={child.slug}
+                      id={appeal.id}
+                      title={appeal.title}
+                      body={appeal.body}
+                      extraAmount={appeal.extraAmount}
+                    />
+                  )}
                 </article>
               ))}
             </div>
@@ -134,6 +144,9 @@ export default async function JournalPage({ params }: { params: Promise<{ slug: 
                         </a>
                       ))}
                     </div>
+                  )}
+                  {user?.role === "association" && (
+                    <PostEditor slug={child.slug} id={post.id} title={post.title} body={post.body} images={post.images} />
                   )}
                 </li>
               ))}

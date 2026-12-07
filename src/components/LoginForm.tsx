@@ -18,9 +18,9 @@ const demos = [
     password: "familie",
   },
   {
-    title: "Forening",
+    title: "Admin",
     text: "Kan skrive opslag og sende en direkte besked til et barns faddere.",
-    email: "forening@fromhearttohand.dk",
+    email: "contact@fromhearttohand.dk",
     password: "forening",
   },
 ];

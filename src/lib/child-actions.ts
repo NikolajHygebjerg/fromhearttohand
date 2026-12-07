@@ -41,7 +41,7 @@ export function linksForChild(viewer: Viewer | null, slug: string, place: "card"
       hint: "Opslag kan læses af fadderne. Beskeden går kun til dem, der støtter dette barn.",
       links: [
         { href: post, label: "Skriv opslag", tone: "primary" },
-        { href: appeal, label: "Til faddere", tone: "gold" },
+        { href: appeal, label: "Skriv til faddere", tone: "gold" },
       ] as ChildLink[],
     };
   }

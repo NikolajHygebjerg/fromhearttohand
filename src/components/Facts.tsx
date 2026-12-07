@@ -47,14 +47,58 @@ export function Facts({
           </dd>
         </div>
       </dl>
-      {child.coveredPct != null && (
-        <div className="meter" aria-hidden="true">
-          <span style={{ width: `${child.coveredPct}%` }} />
-        </div>
-      )}
-      {child.inAppSupport > 0 && (
-        <p className="meter-note">{kr(child.inAppSupport)} er tegnet her i appen.</p>
-      )}
+      <FundingBar
+        monthly={child.monthly}
+        remaining={child.remaining}
+        coveredPct={child.coveredPct}
+        inAppSupport={child.inAppSupport}
+      />
     </>
+  );
+}
+
+function FundingBar({
+  monthly,
+  remaining,
+  coveredPct,
+  inAppSupport,
+}: {
+  monthly: number | null;
+  remaining: number | null;
+  coveredPct: number | null;
+  inAppSupport: number;
+}) {
+  if (monthly == null || remaining == null || coveredPct == null) {
+    return <p className="funding-gap">Beløb til fadderstøtte er ikke oplyst.</p>;
+  }
+
+  const covered = Math.max(0, monthly - remaining);
+  const width = Math.min(100, Math.max(0, coveredPct));
+
+  return (
+    <div className="funding">
+      <p className="funding-summary">
+        <span>
+          Dækket <strong>{kr(covered)}</strong>
+        </span>
+        <span>
+          Behov <strong>{kr(monthly)}</strong>
+        </span>
+      </p>
+      <div
+        className="funding-bar"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={monthly}
+        aria-valuenow={covered}
+        aria-label={`Fadderstøtte: ${kr(covered)} dækket af ${kr(monthly)}`}
+      >
+        <span style={{ width: `${width}%` }} />
+      </div>
+      <p className="funding-gap">
+        {remaining === 0 ? "Hele beløbet er dækket" : `Mangler ${kr(remaining)}`}
+        {inAppSupport > 0 ? ` · ${kr(inAppSupport)} er tegnet her i appen` : ""}
+      </p>
+    </div>
   );
 }

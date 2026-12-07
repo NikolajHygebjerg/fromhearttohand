@@ -1,7 +1,9 @@
 import fs from "fs";
 import path from "path";
 import { neon } from "@neondatabase/serverless";
-import type { DB } from "./types";
+import { children as sourceChildren } from "./children";
+import { publishedSponsors } from "./sponsors";
+import type { DB, StoredChild } from "./types";
 import { hashPassword } from "./password";
 
 const file = path.join(process.cwd(), "data", "db.json");
@@ -16,13 +18,20 @@ function sqlClient() {
   return neon(url);
 }
 
+function seedChildren(): StoredChild[] {
+  return sourceChildren.map((child) => ({
+    ...child,
+    sponsors: (publishedSponsors[child.slug] ?? []).map((sponsor) => ({ ...sponsor })),
+  }));
+}
+
 function seed(): DB {
   return {
     users: [
       {
         id: "association",
         name: "From Heart to Hand",
-        email: "forening@fromhearttohand.dk",
+        email: "contact@fromhearttohand.dk",
         password: hashPassword("forening"),
         role: "association",
         childIds: [],
@@ -101,8 +110,18 @@ function seed(): DB {
         createdAt: "2026-11-20T12:00:00.000Z",
       },
     ],
+    children: seedChildren(),
   };
 }
+
+export class SaveConflictError extends Error {
+  constructor() {
+    super("Ændringen kunne ikke gemmes, fordi nogen gemte samtidig. Prøv igen.");
+    this.name = "SaveConflictError";
+  }
+}
+
+type Mutation<T> = (db: DB) => { write: boolean; result: T } | Promise<{ write: boolean; result: T }>;
 
 let ready: Promise<void> | null = null;
 
@@ -115,6 +134,7 @@ async function ensureTables() {
         id integer PRIMARY KEY,
         data jsonb NOT NULL
       )`;
+      await sql`ALTER TABLE app_state ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 0`;
       await sql`CREATE TABLE IF NOT EXISTS uploads (
         name text PRIMARY KEY,
         mime text NOT NULL,
@@ -131,15 +151,25 @@ async function ensureTables() {
   await ready;
 }
 
-export async function readDb(): Promise<DB> {
-  const sql = sqlClient();
-  if (sql) {
-    await ensureTables();
-    const rows = await sql`SELECT data FROM app_state WHERE id = 1`;
-    const data = rows[0]?.data;
-    if (data && typeof data === "object") return data as DB;
-    return seed();
-  }
+const adminEmail = "contact@fromhearttohand.dk";
+
+function migrateDb(db: DB) {
+  const emailChanged = useAdminEmail(db);
+  if (Array.isArray(db.children)) return emailChanged;
+  db.children = seedChildren();
+  return true;
+}
+
+function useAdminEmail(db: DB) {
+  const admin = db.users.find((user) => user.id === "association") ?? db.users.find((user) => user.role === "association");
+  if (!admin || admin.email === adminEmail) return false;
+  const taken = db.users.some((user) => user.id !== admin.id && user.email === adminEmail);
+  if (taken) return false;
+  admin.email = adminEmail;
+  return true;
+}
+
+function loadLocal(): DB {
   if (!fs.existsSync(file)) {
     const initial = seed();
     try {
@@ -153,17 +183,79 @@ export async function readDb(): Promise<DB> {
   return JSON.parse(fs.readFileSync(file, "utf8")) as DB;
 }
 
-export async function writeDb(db: DB) {
+export async function readDb(): Promise<DB> {
   const sql = sqlClient();
   if (sql) {
     await ensureTables();
-    await sql`UPDATE app_state SET data = ${JSON.stringify(db)}::jsonb WHERE id = 1`;
-    return;
+    const rows = await sql`SELECT data FROM app_state WHERE id = 1`;
+    const data = rows[0]?.data;
+    const db = data && typeof data === "object" ? copyDb(data) : seed();
+    if (!migrateDb(db)) return db;
+    return updateDb((current) => {
+      const changed = migrateDb(current);
+      return { write: changed, result: current };
+    });
   }
+  const db = loadLocal();
+  if (migrateDb(db)) persistLocal(db);
+  return db;
+}
+
+function persistLocal(db: DB) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, file);
+}
+
+let fileQueue: Promise<void> = Promise.resolve();
+
+function enqueueFile<T>(job: () => Promise<T>): Promise<T> {
+  const run = fileQueue.then(job, job);
+  fileQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function copyDb(data: unknown): DB {
+  const parsed = typeof data === "string" ? JSON.parse(data) : data;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Databasen kunne ikke læses.");
+  }
+  return JSON.parse(JSON.stringify(parsed)) as DB;
+}
+
+export async function updateDb<T>(mutate: Mutation<T>): Promise<T> {
+  const sql = sqlClient();
+  if (!sql) {
+    return enqueueFile(async () => {
+      const db = await readDb();
+      const outcome = await mutate(db);
+      if (outcome.write) persistLocal(db);
+      return outcome.result;
+    });
+  }
+
+  await ensureTables();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const rows = await sql`SELECT data, version FROM app_state WHERE id = 1`;
+    const row = rows[0] as { data: unknown; version: number | string } | undefined;
+    if (!row) throw new Error("Databasen mangler sin grundrække.");
+    const version = Number(row.version);
+    const db = copyDb(row.data);
+    const outcome = await mutate(db);
+    if (!outcome.write) return outcome.result;
+    const updated = await sql`
+      UPDATE app_state
+      SET data = ${JSON.stringify(db)}::jsonb, version = version + 1
+      WHERE id = 1 AND version = ${version}
+      RETURNING version
+    `;
+    if (updated.length > 0) return outcome.result;
+  }
+  throw new SaveConflictError();
 }
 
 export async function saveUpload(name: string, mime: string, bytes: Buffer) {
